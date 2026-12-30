@@ -1,0 +1,19 @@
+{
+  "name": "@world-of-metarang/threejs",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MetaRang Three.js 3D Research Observatory",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/WORLD-OF-METARANG/threejs.git"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "lint": "node --check src/scene/observatory.mjs && node --check src/ui/hud.mjs && node --check src/data/fleet.mjs"
+  }
+}

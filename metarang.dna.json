@@ -1,0 +1,28 @@
+{
+  "dna_schema_version": "2.1.0",
+  "organization": "WORLD-OF-METARANG",
+  "repo_id": "REPO-042",
+  "repo_slug": "threejs",
+  "license": "AGPL-3.0-only",
+  "science_branch": "3d-spatial-unity",
+  "science_code": "SCI-04",
+  "deployment_plane": "github-pages-static-webgl",
+  "criticality_tier": "Tier-2-Core-Domain",
+  "primary_stack": [
+    "JavaScript ESM",
+    "Three.js (WebGL2)",
+    "Node.js 22 node:test",
+    "GitHub Actions YAML"
+  ],
+  "atomic_lock_peers": [
+    "task-hub",
+    ".github",
+    "ci-actions",
+    "audit-engine",
+    "repo-topology"
+  ],
+  "mandatory_verification_commands": [
+    "npm ci",
+    "npm test"
+  ]
+}
