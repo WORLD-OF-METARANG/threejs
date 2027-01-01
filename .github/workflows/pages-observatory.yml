@@ -1,0 +1,96 @@
+name: Deploy 3D Observatory Pages & Headless Animated WebP Loops
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      refresh_renders:
+        description: "Run headless Chromium WebGL 360-degree Animated WebP loop renderer"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: threejs-pages-observatory-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  deploy-pages:
+    name: "Verify Suite & Deploy Three.js Observatory to GitHub Pages"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout threejs repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+
+      - name: Verify zero-override lint & node:test suite
+        run: |
+          npm ci
+          npm run lint
+          npm test
+
+      - name: Stage static GitHub Pages bundle
+        run: |
+          rm -rf _site && mkdir -p _site
+          cp index.html _site/index.html
+          cp -R src _site/src
+          cp -R renders _site/renders
+          touch _site/.nojekyll
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+
+  refresh-renders:
+    if: github.event_name == 'workflow_dispatch' && inputs.refresh_renders == true
+    name: "Headless Chromium WebGL 360-Degree Animated WebP Renderer"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout threejs repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+
+      - name: Install ephemeral headless Chromium, Three.js ESM & img2webp
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq webp
+          mkdir -p /tmp/pw-webgl
+          npm --prefix /tmp/pw-webgl install --no-save playwright three@0.170.0
+          NODE_PATH=/tmp/pw-webgl/node_modules npx --prefix /tmp/pw-webgl playwright install --with-deps chromium
+
+      - name: Render seamless 360-degree light & dark Animated WebP loops
+        env:
+          NODE_PATH: /tmp/pw-webgl/node_modules
+          THREE_MODULE_PATH: /tmp/pw-webgl/node_modules/three/build/three.module.js
+        run: |
+          node scripts/render-loop.mjs --frames 24 --width 800 --height 400
+          npm test
