@@ -14,6 +14,7 @@
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs",
-    "lint": "node --check src/scene/observatory.mjs && node --check src/ui/hud.mjs && node --check src/data/fleet.mjs"
+    "lint": "node --check src/data/fleet.mjs && node --check src/data/loader.mjs && node --check src/scene/observatory.mjs && node --check src/scene/materials.mjs && node --check src/ui/hud.mjs && node --check scripts/render-loop.mjs",
+    "render:loop": "node scripts/render-loop.mjs"
   }
 }

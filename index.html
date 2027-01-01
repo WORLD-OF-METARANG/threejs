@@ -1,27 +1,109 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>MetaRang 3D Research Observatory</title>
-  <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }</script>
-  <style>body{margin:0;background:#0b1020;color:#e2e8f0;font-family:system-ui}#hud{position:fixed;top:16px;left:16px;padding:12px 16px;border-radius:14px;background:rgba(255,255,255,.08);backdrop-filter:blur(12px)}</style>
+  <title>WORLD-OF-METARANG — Three.js 3D Research Observatory</title>
+  <meta name="description" content="Interactive Three.js WebGL2 3D Research Observatory for the 42-repository WORLD-OF-METARANG governed open-source ecosystem." />
+  <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
+  <style>
+    :root, html[data-theme="dark"] { --bg:#070c1a; --fg:#f8fafc; --muted:#94a3b8; --glass:rgba(15,23,42,0.78); --bdr:rgba(56,189,248,0.28); --acc:#38bdf8; }
+    html[data-theme="light"] { --bg:#f4f7fc; --fg:#0f172a; --muted:#475569; --glass:rgba(255,255,255,0.84); --bdr:rgba(37,99,235,0.24); --acc:#2563eb; }
+    * { box-sizing:border-box; }
+    body { margin:0; overflow:hidden; background:var(--bg); color:var(--fg); font-family:system-ui,-apple-system,sans-serif; transition:background .2s; }
+    #hud { position:fixed; top:14px; left:14px; right:14px; display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap; pointer-events:none; z-index:10; }
+    .hud-card { pointer-events:auto; padding:11px 15px; border-radius:14px; background:var(--glass); border:1px solid var(--bdr); backdrop-filter:blur(14px); }
+    .hud-title { font-size:15px; font-weight:800; }
+    .hud-metrics { font-size:12px; color:var(--acc); margin-top:3px; font-weight:600; }
+    .hud-controls { display:flex; flex-wrap:wrap; gap:6px; max-width:740px; }
+    .chip { background:transparent; color:var(--fg); border:1px solid var(--bdr); border-radius:999px; padding:5px 10px; font-size:11.5px; font-weight:600; cursor:pointer; }
+    .chip.active, .chip:hover { background:var(--acc); color:#fff; border-color:var(--acc); }
+    #inspector { position:fixed; bottom:16px; right:16px; width:300px; z-index:10; }
+    .ins-title { font-size:14px; font-weight:800; color:var(--acc); }
+    .ins-sub { font-size:12px; color:var(--muted); margin:4px 0 8px; }
+    .ins-link { font-size:12px; font-weight:700; color:var(--fg); text-decoration:none; }
+  </style>
 </head>
 <body>
-  <div id="hud" aria-live="polite">Loading observatory…</div>
+  <div id="hud" aria-live="polite">Loading 3D Research Observatory…</div>
+  <aside id="inspector" class="hud-card" hidden></aside>
   <script type="module">
     import * as THREE from 'three';
-    import { loadFleet } from './src/data/fleet.mjs';
-    import { layoutNodes, orbitCamera } from './src/scene/observatory.mjs';
-    import { summarise, renderHud } from './src/ui/hud.mjs';
-    const nodes = layoutNodes(await loadFleet());
-    renderHud(document.getElementById('hud'), summarise(nodes));
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setSize(innerWidth, innerHeight); document.body.appendChild(renderer.domElement);
-    const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 200);
-    const geo = new THREE.SphereGeometry(0.5, 24, 24);
-    for (const n of nodes) { const m = new THREE.Mesh(geo, new THREE.MeshNormalMaterial()); m.position.set(...n.position); scene.add(m); }
-    let f = 0; renderer.setAnimationLoop(() => { camera.position.set(...orbitCamera(f++, 720)); camera.lookAt(0, 0, 0); renderer.render(scene, camera); });
+    import { loadObservatoryDataset } from './src/data/loader.mjs';
+    import { LAYER_RADIUS, layoutNodes, orbitCamera, sampleSynapseCurve, evalBezierPoint, pulseProgress } from './src/scene/observatory.mjs';
+    import { resolveTheme, nodeVisualDescriptor, filterObservatoryGraph } from './src/scene/materials.mjs';
+    import { renderScientificHud, renderNodeInspector } from './src/ui/hud.mjs';
+
+    const qs = new URLSearchParams(location.search);
+    const state = { theme: qs.get('theme') === 'light' ? 'light' : 'dark', science: 'ALL', paused: qs.get('capture') === '1', capture: qs.get('capture') === '1', totalFrames: Math.max(12, Number(qs.get('frames')) || 720), frame: 0 };
+    const dataset = await loadObservatoryDataset(fetch, { offline: qs.get('offline') === '1' });
+    const placedNodes = layoutNodes(dataset.nodes);
+    const posBySlug = new Map(placedNodes.map((n) => [n.slug, n.position]));
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: state.capture });
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); renderer.setSize(innerWidth, innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(46, innerWidth / innerHeight, 0.1, 240);
+    const ambient = new THREE.AmbientLight(0xffffff, 1.1), point = new THREE.PointLight(0x38bdf8, 2.4, 160);
+    point.position.set(0, 18, 16); scene.add(ambient, point);
+
+    const ringMats = [], nodeRecords = [], edgeRecords = [];
+    for (const [lyr, rad] of Object.entries(LAYER_RADIUS)) {
+      const mat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.22 });
+      const ring = new THREE.Mesh(new THREE.RingGeometry(rad - 0.04, rad + 0.04, 72), mat);
+      ring.rotation.x = Math.PI / 2; ring.position.y = lyr === 'core' ? 0 : lyr === 'edge' ? 2 : -2;
+      scene.add(ring); ringMats.push(mat);
+    }
+    for (const n of placedNodes) {
+      const spec = nodeVisualDescriptor(n, state.theme);
+      const geo = spec.geometryKind === 'octahedron' ? new THREE.OctahedronGeometry(spec.radius) : spec.geometryKind === 'dodecahedron' ? new THREE.DodecahedronGeometry(spec.radius) : new THREE.SphereGeometry(spec.radius, 22, 22);
+      const mat = new THREE.MeshStandardMaterial({ color: spec.color, emissive: spec.color, emissiveIntensity: spec.emissiveIntensity, roughness: spec.roughness, metalness: spec.metalness });
+      const mesh = new THREE.Mesh(geo, mat); mesh.position.set(...n.position); mesh.userData = n;
+      scene.add(mesh); nodeRecords.push({ node: n, mesh, mat });
+    }
+    dataset.edges.forEach((e, idx) => {
+      const p1 = posBySlug.get(e.from), p2 = posBySlug.get(e.to); if (!p1 || !p2) return;
+      const pts = sampleSynapseCurve(p1, p2, 20).map((p) => new THREE.Vector3(...p));
+      const c = nodeVisualDescriptor({ scienceCode: e.scienceCode }, state.theme).color;
+      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: c, transparent: true, opacity: 0.4 }));
+      const pulse = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 10), new THREE.MeshBasicMaterial({ color: c }));
+      scene.add(line, pulse); edgeRecords.push({ edge: e, p1, p2, line, pulse, phase: (idx * 0.09) % 1 });
+    });
+
+    function syncVisualState() {
+      document.documentElement.setAttribute('data-theme', state.theme);
+      const th = resolveTheme(state.theme);
+      scene.background = new THREE.Color(th.backgroundHex); scene.fog = new THREE.FogExp2(th.fogHex, th.fogDensity);
+      ambient.color.setHex(th.ambientHex); ambient.intensity = th.ambientIntensity;
+      point.color.setHex(th.pointLightHex); point.intensity = th.pointLightIntensity;
+      ringMats.forEach((m) => { m.color.setHex(th.ringHex); m.opacity = th.ringOpacity; });
+      const { visibleSlugs, visibleEdges } = filterObservatoryGraph(placedNodes, dataset.edges, { science: state.science });
+      const visSet = new Set(visibleEdges);
+      nodeRecords.forEach(({ node, mesh, mat }) => { mesh.visible = visibleSlugs.has(node.slug); mat.emissiveIntensity = th.emissiveIntensity; });
+      edgeRecords.forEach((r) => { const v = visSet.has(r.edge); r.line.visible = v; r.pulse.visible = v; r.line.material.opacity = th.edgeOpacity; });
+      renderScientificHud(document.getElementById('hud'), dataset, state, {
+        onScience: (code) => { state.science = code; syncVisualState(); },
+        onToggleTheme: () => { state.theme = state.theme === 'light' ? 'dark' : 'light'; syncVisualState(); },
+        onTogglePause: () => { state.paused = !state.paused; syncVisualState(); },
+      });
+    }
+    function drawFrame(f, tot = state.totalFrames) {
+      camera.position.set(...orbitCamera(f, tot, 28, 10.5)); camera.lookAt(0, -0.2, 0);
+      edgeRecords.forEach((r) => { if (r.pulse.visible) r.pulse.position.set(...evalBezierPoint(r.p1, r.p2, pulseProgress(f, tot, r.phase))); });
+      renderer.render(scene, camera);
+    }
+    const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2();
+    addEventListener('click', (ev) => {
+      if (ev.target !== renderer.domElement) return;
+      pointer.set((ev.clientX / innerWidth) * 2 - 1, -(ev.clientY / innerHeight) * 2 + 1); raycaster.setFromCamera(pointer, camera);
+      const hit = raycaster.intersectObjects(nodeRecords.filter((r) => r.mesh.visible).map((r) => r.mesh))[0];
+      renderNodeInspector(document.getElementById('inspector'), hit?.object?.userData || null, dataset.edges);
+    });
+    addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+    syncVisualState(); drawFrame(0);
+    window.__METARANG_OBSERVATORY__ = { ready: true, setTheme: (t) => { state.theme = t === 'light' ? 'light' : 'dark'; syncVisualState(); drawFrame(state.frame); }, setFrame: (f, tot) => { state.frame = f; state.totalFrames = tot || state.totalFrames; drawFrame(state.frame, state.totalFrames); } };
+    renderer.setAnimationLoop(() => { if (!state.paused) { state.frame = (state.frame + 1) % state.totalFrames; drawFrame(state.frame); } });
   </script>
 </body>
 </html>
